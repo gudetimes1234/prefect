@@ -26,38 +26,63 @@ async def list_variables(
         "--limit",
         help="The maximum number of variables to return.",
     ),
+    output: Optional[str] = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Specify an output format. Currently supports: json",
+    ),
 ):
     """
     List variables.
     """
+    if output and output.lower() != "json":
+        exit_with_error("Only 'json' output format is supported.")
+
     async with get_client() as client:
         variables = await client.read_variables(
             limit=limit,
         )
 
-        table = Table(
-            title="Variables",
-            caption="List Variables using `prefect variable ls`",
-            show_header=True,
-        )
+        if not variables:
+            if output and output.lower() == "json":
+                app.console.print("[]")
+                return
+            exit_with_success("No variables found.")
 
-        table.add_column("Name", style="blue", no_wrap=True)
-        # values can be up 5000 characters so truncate early
-        table.add_column("Value", style="blue", no_wrap=True, max_width=50)
-        table.add_column("Created", style="blue", no_wrap=True)
-        table.add_column("Updated", style="blue", no_wrap=True)
-
-        for variable in sorted(variables, key=lambda x: f"{x.name}"):
-            assert variable.created is not None, "created is not None"
-            assert variable.updated is not None, "updated is not None"
-            table.add_row(
-                variable.name,
-                json.dumps(variable.value),
-                human_friendly_diff(variable.created),
-                human_friendly_diff(variable.updated),
+        if output and output.lower() == "json":
+            variables_json = [
+                variable.model_dump(mode="json")
+                for variable in sorted(variables, key=lambda x: f"{x.name}")
+            ]
+            json_output = orjson.dumps(
+                variables_json, option=orjson.OPT_INDENT_2
+            ).decode()
+            app.console.print(json_output)
+        else:
+            table = Table(
+                title="Variables",
+                caption="List Variables using `prefect variable ls`",
+                show_header=True,
             )
 
-        app.console.print(table)
+            table.add_column("Name", style="blue", no_wrap=True)
+            # values can be up 5000 characters so truncate early
+            table.add_column("Value", style="blue", no_wrap=True, max_width=50)
+            table.add_column("Created", style="blue", no_wrap=True)
+            table.add_column("Updated", style="blue", no_wrap=True)
+
+            for variable in sorted(variables, key=lambda x: f"{x.name}"):
+                assert variable.created is not None, "created is not None"
+                assert variable.updated is not None, "updated is not None"
+                table.add_row(
+                    variable.name,
+                    json.dumps(variable.value),
+                    human_friendly_diff(variable.created),
+                    human_friendly_diff(variable.updated),
+                )
+
+            app.console.print(table)
 
 
 @variable_app.command("inspect")

@@ -1,3 +1,4 @@
+import json
 import sys
 
 import pytest
@@ -63,12 +64,7 @@ async def variables(
 def test_list_variables_none_exist():
     invoke_and_assert(
         ["variable", "ls"],
-        expected_output_contains="""
-            ┏━━━━━━┳━━━━━━━┳━━━━━━━━━┳━━━━━━━━━┓
-            ┃ Name ┃ Value ┃ Created ┃ Updated ┃
-            ┡━━━━━━╇━━━━━━━╇━━━━━━━━━╇━━━━━━━━━┩
-            └──────┴───────┴─────────┴─────────┘
-        """,
+        expected_output_contains="No variables found.",
         expected_code=0,
     )
 
@@ -92,6 +88,59 @@ def test_list_variables(variables):
     )
 
 
+def test_list_variables_json_output(variables):
+    """Test variable ls command with JSON output flag."""
+    result = invoke_and_assert(
+        ["variable", "ls", "-o", "json"],
+        expected_code=0,
+    )
+
+    # Parse JSON output and verify it's valid JSON array
+    output_data = json.loads(result.stdout.strip())
+    assert isinstance(output_data, list)
+    assert len(output_data) == len(variables)
+
+    output_names = {item["name"] for item in output_data}
+    for variable in variables:
+        assert variable.name in output_names
+
+
+def test_list_variables_json_output_empty():
+    """Test variable ls with JSON output when no variables exist."""
+    result = invoke_and_assert(
+        ["variable", "ls", "-o", "json"],
+        expected_code=0,
+    )
+
+    output_data = json.loads(result.stdout.strip())
+    assert output_data == []
+
+    # Ensure we don't get the text message in JSON mode
+    assert "No variables found" not in result.stdout
+
+
+def test_list_variables_json_output_with_limit(variables):
+    """Test variable ls with JSON output and limit."""
+    result = invoke_and_assert(
+        ["variable", "ls", "--limit", "2", "-o", "json"],
+        expected_code=0,
+    )
+
+    # Parse JSON output
+    output_data = json.loads(result.stdout.strip())
+    assert isinstance(output_data, list)
+    assert len(output_data) == 2
+
+
+def test_list_variables_invalid_output_format():
+    """Test variable ls with invalid output format."""
+    invoke_and_assert(
+        ["variable", "ls", "-o", "xml"],
+        expected_code=1,
+        expected_output_contains="Only 'json' output format is supported.",
+    )
+
+
 def test_inspect_variable_doesnt_exist():
     invoke_and_assert(
         ["variable", "inspect", "doesnt_exist"],
@@ -110,8 +159,6 @@ def test_inspect_variable(variable):
 
 def test_inspect_variable_with_json_output(variable):
     """Test variable inspect command with JSON output flag."""
-    import json
-
     result = invoke_and_assert(
         ["variable", "inspect", variable.name, "--output", "json"],
         expected_code=0,
